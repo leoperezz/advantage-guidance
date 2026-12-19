@@ -1,0 +1,13 @@
+[project]
+name = "advantage-guidance-policies"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "lerobot[smolvla]==0.7.0",
+    "numpy>=2.0,<2.3",
+    "ocbench @ git+https://github.com/leoperezz/ocbench.git@7b9fdbc9edba64b3ac8408293004431c86ff8648",
+    "ogbench==1.2.1",
+    "pyyaml>=6",
+    "torch==2.10.0",
+    "torchvision==0.25.0",
+]

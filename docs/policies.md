@@ -1,0 +1,70 @@
+# PyTorch Advantage Guidance with LeRobot
+
+[Documentation](README.md) · [Environment catalog](environments.md) · [Original JAX experiments](paper.md)
+
+## Install and check both policies
+
+Run these commands from the repository root. The installer creates `policies/.venv` with Python 3.12 using [its own dependencies](../policies/pyproject.toml) and lockfile. This preserves the original Gymnasium and NumPy versions for JAX. If uv is missing, the installer bootstraps it with Python 3 and venv. Model weights and data download on first use.
+
+```bash
+./install.sh
+export MUJOCO_GL=egl  # headless Linux with EGL
+policies/.venv/bin/python -m policies.train policies/act/config.yaml --smoke --rollout
+policies/.venv/bin/python -m policies.train policies/smolvla/config.yaml --smoke --rollout
+```
+
+Each smoke test takes one optimizer step on real data, checks the actor, Q and value gradients, and samples guided actions. `--rollout` also executes up to one action chunk in MuJoCo. This only checks the pipeline. For a full run, omit `--smoke`. During training, `--rollout` evaluates one episode at each checkpoint. Use `--device cpu` to override CUDA, or reduce `batch_size` and the camera count if GPU memory is limited.
+
+## Train and resume
+
+Choose either command. The default YAML files run 30,000 updates and save every 5,000 steps.
+
+```bash
+policies/.venv/bin/python -m policies.train policies/act/config.yaml --output exp/act
+policies/.venv/bin/python -m policies.train policies/smolvla/config.yaml --output exp/smolvla
+```
+
+To continue an interrupted run, select an existing checkpoint and keep the same policy, task, data, chunk size and AG settings. Set `train.steps` to the desired total step count. The checkpoint includes the optimizer, normalization statistics, target critics and random generator states.
+
+```bash
+policies/.venv/bin/python -m policies.train policies/smolvla/config.yaml --output exp/smolvla --resume exp/smolvla/step_5000.pt
+```
+
+Without `--output`, checkpoints go to `exp/torch/<model>/<env.name>/step_<step>.pt`. Use a fresh output directory for each seed to prevent overwriting checkpoints. Losses and gradient norms print on the first update and every 100 steps. Run `policies/.venv/bin/python -m policies.train --help` for all options.
+
+## Data and configuration
+
+Edit [ACT](../policies/act/config.yaml) or [SmolVLA](../policies/smolvla/config.yaml). Each run uses one task and one instruction supplied in YAML. Use an instruction that describes the selected goal. Learning to distinguish multiple instructions requires varied training data. The actors see RGB and the first 14 positions and velocities of the UR5e and gripper. The offline critics and value network can also see object state and available button states.
+
+- **OCBench** defaults to the first training shard of `visual-block-single-task1-v0`. Cameras 0, 1 and 2 are front, side and wrist. The visual release also includes `visual-block-double-task1-v0` and `visual-chamber-easy-task2-v0`. These use different control settings from the paper's lite tasks. Set `chunk_size` to a multiple of the RGB observation interval (25 for the default). The loader pairs each image with its joint state, masks padded actions and stops returns at episode boundaries. It uses the 1st and 99th action percentiles and preserves the gripper range.
+- **OGBench** supports visual single-task manipulation. Replace the YAML `env` section with the example below and set `train.chunk_size` to 5. The full visual dataset expands to more than 12 GB in RAM. Rewards are relabelled for the chosen goal and converted to sparse rewards.
+
+```yaml
+env:
+  suite: ogbench
+  name: visual-cube-single-play-singletask-task1-v0
+  instruction: Move the cube to x = 0.425 m and y = -0.10 m.
+  cameras: [0]
+```
+
+Pass `--dataset /path/to/train.npz` to use a local shard matching the selected environment. Keep the original benchmark fields, including `qpos` and `qvel`. For offline alignment tests without downloads, run `policies/.venv/bin/python -m unittest policies.test_data`.
+
+## How the actors use Advantage Guidance
+
+The [PyTorch implementation](../policies/advantage_guidance.py) trains twin IQL critics, moving targets and an expectile value network. For each state it scores the recorded action chunk and K imagined chunks, standardizes their advantages within that group and adds Gaussian noise to the labels. The [actors](../policies/base.py) share parameters between the unconditional and conditional losses. Two extra state inputs encode the advantage and whether a label is present. These adapters replace the original JAX actor's residual conditioning architecture.
+
+- [SmolVLA](../policies/smolvla/actor.py) loads [lerobot/smolvla_base](https://huggingface.co/lerobot/smolvla_base) with its tokenizer and flow-matching loss. The full checkpoint supplies the vision-language weights, so `load_vlm_weights: false` skips a redundant backbone download. At every Euler step the sampler combines the unconditional velocity with the weighted difference between positive and negative velocities.
+- [ACT](../policies/act/actor.py) uses a trainable UTF-8 byte embedding and GRU for the instruction, passed as an extra transformer token. It retains the native CVAE reconstruction and KL losses. ACT predicts actions directly, so this experimental variant applies the same contrast to the output chunks. Use K = 1 because standard ACT inference uses a fixed zero latent.
+
+
+## Tuning and troubleshooting
+
+| Setting or symptom | What to do |
+| --- | --- |
+| Switch tasks | Copy a policy YAML, edit the entire `env` section using the [catalog](environments.md), adjust `train.chunk_size` and pass the copy to the trainer. The old `configs/*.yaml` paths link to the same files. |
+| Control learning rates | Set `train.actor_lr`, `train.critic_lr` and `train.value_lr` independently. `train.grad_clip` limits each module’s gradient norm. |
+| Adjust the critic | `ag.discount` applies per control step. `ag.expectile` controls the value loss and `ag.tau` sets the target update fraction. |
+| Compare guided and unconditional sampling | Use `ag.guidance_weight: 0.0` for unconditional inference. Positive weights scale the contrast between `cg_positive_adv` and `cg_negative_adv`. |
+| GPU memory runs out | Start with `train.batch_size: 1` and `cameras: [0]`. For SmolVLA, try `ag.num_imagined_actions: 1`. The conditional batch has B × (K + 1) examples. |
+| RGB data or joint arrays missing | Use a visual dataset with `observations`, `actions`, `terminals`, `qpos` and `qvel`. OCBench also needs `observation_interval`, `rewards` and `masks`. Keep `button_states` for OGBench Scene and Puzzle. |
+| Rendering fails on a headless host | Set `MUJOCO_GL=egl` before starting Python on a host with working EGL. OCBench offline training can run without rendering when `--rollout` is omitted. OGBench uses a simulator reset to relabel tasks. |

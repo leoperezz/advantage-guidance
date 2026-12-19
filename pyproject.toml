@@ -13,7 +13,7 @@ dependencies = [
     "mujoco==3.9.0",
     "mujoco-warp==3.9.0.1",
     "numpy==2.4.6",
-    "ocbench[mjwarp]==1.0.2",
+    "ocbench[mjwarp] @ git+https://github.com/leoperezz/ocbench.git@7b9fdbc9edba64b3ac8408293004431c86ff8648",
     "ogbench==1.2.1",
     "optax==0.2.8",
     "pillow==12.2.0",

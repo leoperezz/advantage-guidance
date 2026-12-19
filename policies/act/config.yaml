@@ -1,0 +1,33 @@
+model: act
+env:
+  suite: ocbench
+  name: visual-block-single-task1-v0
+  instruction: Move the block to the center of the table.
+  cameras: [0, 1, 2]
+policy:
+  pretrained_backbone_weights: ResNet18_Weights.IMAGENET1K_V1
+  dim_model: 256
+  dim_feedforward: 1024
+  n_heads: 8
+  kl_weight: 10.0
+train:
+  seed: 42
+  batch_size: 4
+  steps: 30000
+  chunk_size: 25
+  actor_lr: 0.00001
+  critic_lr: 0.0003
+  value_lr: 0.0003
+  grad_clip: 10.0
+  save_every: 5000
+ag:
+  discount: 0.99
+  expectile: 0.9
+  tau: 0.005
+  num_imagined_actions: 1
+  adv_gaussian_std: 0.1
+  adv_norm_eps: 1.0e-8
+  uncond_loss_weight: 0.1
+  cg_positive_adv: 1.0
+  cg_negative_adv: -1.0
+  guidance_weight: 1.5

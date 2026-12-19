@@ -21,7 +21,7 @@ Advantage Guidance (AG) an off-policy RL algorithm that trains with a **simple 
 
 This repository contains AG and the baselines used in our OGBench and OCBench comparison. The implementation is in [`agents/advantage_guidance.py`](agents/advantage_guidance.py).
 
-## Installation
+## Installation for the original JAX experiments
 
 **With uv (recommended):**
 
@@ -38,6 +38,19 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+## PyTorch Advantage Guidance with LeRobot
+
+See the [documentation index](docs/README.md), [all 26 paper tasks and their RGB counterparts](docs/environments.md), [PyTorch training guide](docs/policies.md) and [original JAX commands](docs/paper.md).
+
+Each policy has its own implementation and YAML file in [ACT](policies/act/) or [SmolVLA](policies/smolvla/). Both use the shared [PyTorch Advantage Guidance algorithm](policies/advantage_guidance.py).
+
+```bash
+./install.sh
+export MUJOCO_GL=egl
+policies/.venv/bin/python -m policies.train policies/act/config.yaml --smoke --rollout
+policies/.venv/bin/python -m policies.train policies/smolvla/config.yaml --smoke --rollout
+```
+
 ## Environments and Datasets
 
 The paper experiments use simulated environments from [OGBench](https://github.com/seohongpark/ogbench) and [OCBench](https://github.com/seohongpark/ocbench). There are also other environment types supported under `envs/`, such as exorl, d4rl, and robomimic, though they are not used in the paper.
@@ -52,7 +65,7 @@ The paper uses lite environments `block-single`, `block-double`, and `chamber-ea
 
 ## Running a single experiment
 
-All experiments are launched through `main.py`. The agent configuration is passed via `--agent=agents/<agent>.py` and all agent hyperparameters can be overridden with `--agent.<key>=<value>`.
+The original JAX experiments are launched through `main.py`. The agent configuration is passed via `--agent=agents/<agent>.py` and all agent hyperparameters can be overridden with `--agent.<key>=<value>`.
 
 ### Advantage Guidance (our method)
 
