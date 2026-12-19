@@ -30,7 +30,54 @@ To continue an interrupted run, select an existing checkpoint and keep the same 
 policies/.venv/bin/python -m policies.train policies/smolvla/config.yaml --output exp/smolvla --resume exp/smolvla/step_5000.pt
 ```
 
-Without `--output`, checkpoints go to `exp/torch/<model>/<env.name>/step_<step>.pt`. Use a fresh output directory for each seed to prevent overwriting checkpoints. Losses and gradient norms print on the first update and every 100 steps. Run `policies/.venv/bin/python -m policies.train --help` for all options.
+Without `--output`, checkpoints go to `exp/torch/<run_name>/step_<step>.pt`. Use a fresh output directory for each seed to prevent overwriting checkpoints. Losses and gradient norms print on the first update and every 100 steps. Run `policies/.venv/bin/python -m policies.train --help` for all options.
+
+Use `--resume latest` to select the highest numbered checkpoint in the output directory. Each save writes a temporary file and renames it after the write completes. A new run refuses to overwrite existing checkpoints. By default the run name combines the model, environment ID and seed. Set `run_name` explicitly when comparing hyperparameters for the same seed.
+
+## Modal GPU training
+
+Use [configs/act.yaml](../configs/act.yaml) or [configs/smolvla.yaml](../configs/smolvla.yaml) for local and remote runs. After `./install.sh`, check the job definition locally, then [authenticate Modal](https://modal.com/docs/sdk/py/latest/config) once on the launching machine.
+
+```bash
+source policies/.venv/bin/activate
+python -m policies.launch_modal configs/act.yaml --dry-run
+modal setup
+```
+
+Alternatively, copy [.env.example](../.env.example) to `.env` in the repository root and set `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Both Python launchers read this file without overriding exported variables. The standalone Modal CLI uses its own profile or exported variables. Keep credentials out of YAML, which is stored in checkpoints and logged to W&B.
+
+The following commands use paid GPU time. Start with a single update. Use either full training command when ready.
+
+```bash
+python -m policies.launch_modal configs/act.yaml --smoke
+python -m policies.launch_modal configs/act.yaml --detach
+python -m policies.launch_modal configs/smolvla.yaml --detach --rollout
+```
+
+Without `--detach`, the launcher streams logs and waits for completion. With [detached execution](https://modal.com/docs/guide/apps), monitor the job in the Modal dashboard. The [image](https://modal.com/docs/sdk/py/latest/Image) uses the frozen policies lockfile and Python 3.12. Only policy Python sources and the selected configuration accompany the dependencies. Remote training downloads the configured dataset. Local NPZ files stay on the launching machine.
+
+| YAML field | Effect |
+| --- | --- |
+| `modal.gpu`, `cpu`, `memory_mb` | One L4, 4 CPU cores and 32,768 MB of host memory by default |
+| `modal.timeout_seconds` | Maximum runtime per invocation, 86,400 seconds by default |
+| `modal.volume` | Named [Volume](https://modal.com/docs/guide/volumes) mounted at `/runs` for checkpoints and caches |
+| `modal.resume` | When true, start from the latest checkpoint if present. When false, require a fresh directory. Smoke tests always start fresh on Modal. |
+| `train.save_every` | Save and commit every N updates and at the final update. All numbered checkpoints are kept. |
+
+To continue after a timeout, rerun the same command. Keep the same volume and run name. Increase `train.steps` to extend a finished run. Avoid simultaneous writers to the same run directory. To list or download checkpoints with the default ACT configuration, run these commands from an authenticated shell.
+
+```bash
+modal volume ls advantage-guidance /checkpoints/act-visual-block-single-task1-v0-seed42
+modal volume get advantage-guidance /checkpoints/act-visual-block-single-task1-v0-seed42/step_5000.pt .
+```
+
+## Weights & Biases
+
+Set `wandb.enabled: true` in the selected YAML and choose `wandb.project` and optionally `wandb.entity`. Set `WANDB_API_KEY` in the local environment or root `.env`. The launcher passes only this key as a [Modal Secret](https://modal.com/docs/guide/secrets). Alternatively, set `modal.wandb_secret` to an existing dedicated Modal Secret containing `WANDB_API_KEY`. This takes precedence over the local key. The launcher does not send the local `.env` file.
+
+The trainer logs `train/bc`, `train/conditional`, critic and value losses, and three gradient norms on the first update, every `train.log_every` updates and each checkpoint. With `--rollout`, look for `eval/success_rate` and `eval/episodes`. Charts use the optimizer update as their [horizontal axis](https://docs.wandb.ai/models/track/log/customize-logging-axes). Checkpoints contain the [W&B run ID](https://docs.coreweave.com/products/wandb/runs/resuming) to continue the same online run. Keep the project and entity unchanged when resuming.
+
+For a local check without uploading metrics, enable W&B in YAML and run `WANDB_MODE=offline python -m policies.train configs/act.yaml --smoke`.
 
 ## Data and configuration
 
@@ -61,7 +108,7 @@ The [PyTorch implementation](../policies/advantage_guidance.py) trains twin IQL 
 
 | Setting or symptom | What to do |
 | --- | --- |
-| Switch tasks | Copy a policy YAML, edit the entire `env` section using the [catalog](environments.md), adjust `train.chunk_size` and pass the copy to the trainer. The old `configs/*.yaml` paths link to the same files. |
+| Switch tasks | Copy a policy YAML, edit the entire `env` section using the [catalog](environments.md), adjust `train.chunk_size` and pass the copy to the trainer. The `configs/*.yaml` paths link to the same files. |
 | Control learning rates | Set `train.actor_lr`, `train.critic_lr` and `train.value_lr` independently. `train.grad_clip` limits each module’s gradient norm. |
 | Adjust the critic | `ag.discount` applies per control step. `ag.expectile` controls the value loss and `ag.tau` sets the target update fraction. |
 | Compare guided and unconditional sampling | Use `ag.guidance_weight: 0.0` for unconditional inference. Positive weights scale the contrast between `cg_positive_adv` and `cg_negative_adv`. |

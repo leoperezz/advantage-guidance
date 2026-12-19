@@ -42,6 +42,8 @@ pip install -r requirements.txt
 
 See the [documentation index](docs/README.md), [all 26 paper tasks and their RGB counterparts](docs/environments.md), [PyTorch training guide](docs/policies.md) and [original JAX commands](docs/paper.md).
 
+Use the same [YAML configs](configs/) for [Modal GPU training, persistent checkpoints and W&B tracking](docs/policies.md#modal-gpu-training).
+
 Each policy has its own implementation and YAML file in [ACT](policies/act/) or [SmolVLA](policies/smolvla/). Both use the shared [PyTorch Advantage Guidance algorithm](policies/advantage_guidance.py).
 
 ```bash

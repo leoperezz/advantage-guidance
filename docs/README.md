@@ -6,6 +6,7 @@ Run commands from the repository root. Choose a workflow based on your input dat
 | --- | --- | --- |
 | Find a task, its goal and available RGB data | [Environment catalog](environments.md) | 26 paper tasks plus 2 Hanoi variants |
 | Train ACT or SmolVLA on RGB, text and proprioception | [PyTorch guide](policies.md) | `policies/train.py` |
+| Run ACT or SmolVLA on a remote GPU and track metrics | [Modal and W&B](policies.md#modal-gpu-training) | `configs/act.yaml` or `configs/smolvla.yaml` |
 | Run the original state-based experiments and baselines | [JAX guide](paper.md) | `main.py` |
 
 The [paper](https://arxiv.org/pdf/2610.19783) reports the state-based experiments. The LeRobot policies are extensions. Use separate Python environments and checkpoint directories for the two workflows.
