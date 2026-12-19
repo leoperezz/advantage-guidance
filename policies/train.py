@@ -10,9 +10,13 @@ import yaml
 from .advantage_guidance import AdvantageGuidance
 from .data import Chunks
 from .evaluate import evaluate
+from .experiment import latest_checkpoint, run_name, save_checkpoint, tracking
 
 
 def main():
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
     parser.add_argument(
@@ -35,84 +39,139 @@ def main():
     parser.add_argument(
         "--resume",
         type=Path,
-        help="Continue a saved run with the same model and dataset",
+        help="Checkpoint path or latest in the output directory",
     )
     args = parser.parse_args()
     cfg = yaml.safe_load(args.config.read_text())
+    train_policy(
+        cfg,
+        device=args.device,
+        dataset_path=args.dataset,
+        output=args.output,
+        resume=args.resume,
+        smoke=args.smoke,
+        rollout=args.rollout,
+    )
+
+
+def train_policy(
+    cfg,
+    *,
+    device,
+    dataset_path=None,
+    output=None,
+    resume=None,
+    smoke=False,
+    rollout=False,
+    commit=None,
+):
     train = cfg["train"]
+    for key in ("steps", "save_every", "log_every"):
+        if train.get(key, 100) <= 0:
+            raise ValueError(f"train.{key} must be positive")
+    output = output or Path("exp") / "torch" / run_name(cfg)
+    if resume == Path("latest"):
+        resume = latest_checkpoint(output)
+        if resume is None:
+            raise FileNotFoundError(f"No checkpoint in {output}")
+    if not smoke and not resume and latest_checkpoint(output):
+        raise FileExistsError(
+            f"Checkpoints in {output}. Use --resume latest or choose a new run_name"
+        )
+    previous_id = None
     torch.manual_seed(train["seed"])
     rng = np.random.default_rng(train["seed"])
     dataset = Chunks(
-        cfg["env"], train["chunk_size"], cfg["ag"]["discount"], args.dataset
+        cfg["env"], train["chunk_size"], cfg["ag"]["discount"], dataset_path
     )
-    example = dataset.sample(rng, 1, args.device)
-    agent = AdvantageGuidance(cfg, example, dataset.stats["limit"], args.device)
-    steps = 1 if args.smoke else train["steps"]
-    output = args.output or Path("exp") / "torch" / cfg["model"] / cfg["env"]["name"]
+    example = dataset.sample(rng, 1, device)
+    agent = AdvantageGuidance(cfg, example, dataset.stats["limit"], device)
+    steps = 1 if smoke else train["steps"]
     start = 0
-    if args.resume:
-        saved = torch.load(args.resume, map_location="cpu", weights_only=True)
+    if resume:
+        saved = torch.load(resume, map_location="cpu", weights_only=True)
         if any(
             saved["config"][k] != cfg[k] for k in ("model", "env", "policy", "ag")
         ) or any(
             not torch.equal(v, saved["stats"][k]) for k, v in dataset.stats.items()
         ):
             raise ValueError("Checkpoint configuration or normalization mismatch")
+        if saved["config"]["train"]["chunk_size"] != train["chunk_size"]:
+            raise ValueError("Checkpoint chunk size mismatch")
+        previous_id = saved.get("wandb_id")
         agent.load_state_dict(saved["agent"])
         agent.optimizer.load_state_dict(saved["optimizer"])
         start = saved["step"]
         rng.bit_generator.state = saved["rng"]
         torch.set_rng_state(saved["torch_rng"])
-        if args.device.startswith("cuda") and saved["cuda_rng"] is not None:
-            torch.cuda.set_rng_state(saved["cuda_rng"], args.device)
+        if device.startswith("cuda") and saved["cuda_rng"] is not None:
+            torch.cuda.set_rng_state(saved["cuda_rng"], device)
         del saved
-    if args.smoke:
+    if smoke:
         steps = start + 1
-    for step in range(start + 1, steps + 1):
-        batch = dataset.sample(rng, train["batch_size"], args.device)
-        metrics = agent.update(batch)
-        if step == start + 1 or step % 100 == 0:
-            print(step, metrics, flush=True)
-        if args.smoke:
-            actions = agent.sample_actions(example)
-            if (
-                actions.shape != example["action"].shape
-                or not torch.isfinite(actions).all()
-            ):
-                raise RuntimeError("Invalid guided actions")
-            if not all(
-                metrics[key + "_grad"] > 0 for key in ("actor", "critic", "value")
-            ):
-                raise RuntimeError("Missing gradient")
-            print("Guided actions", tuple(actions.shape))
-        elif step % train["save_every"] == 0 or step == steps:
-            output.mkdir(parents=True, exist_ok=True)
-            torch.save(
-                dict(
-                    config=cfg,
-                    stats=dataset.stats,
-                    agent=agent.state_dict(),
-                    optimizer=agent.optimizer.state_dict(),
-                    step=step,
-                    rng=rng.bit_generator.state,
-                    torch_rng=torch.get_rng_state(),
-                    cuda_rng=torch.cuda.get_rng_state(args.device)
-                    if args.device.startswith("cuda")
-                    else None,
-                ),
-                output / f"step_{step}.pt",
+    if start >= steps:
+        print(f"Already at step {start}")
+        return
+    with tracking(cfg, previous_id) as run:
+        if run:
+            run.define_metric("train/*", step_metric="update")
+            run.define_metric("eval/*", step_metric="update")
+        for step in range(start + 1, steps + 1):
+            batch = dataset.sample(rng, train["batch_size"], device)
+            metrics = agent.update(batch)
+            checkpoint = step % train["save_every"] == 0 or step == steps
+            log = (
+                step == start + 1
+                or step % train.get("log_every", 100) == 0
+                or checkpoint
             )
-        if args.rollout and (
-            args.smoke or step % train["save_every"] == 0 or step == steps
-        ):
-            print(
-                evaluate(
-                    agent,
-                    cfg,
-                    dataset.stats,
-                    max_steps=train["chunk_size"] if args.smoke else None,
+            if log:
+                print(step, metrics, flush=True)
+            if smoke:
+                actions = agent.sample_actions(example)
+                if (
+                    actions.shape != example["action"].shape
+                    or not torch.isfinite(actions).all()
+                ):
+                    raise RuntimeError("Invalid guided actions")
+                if not all(
+                    metrics[key + "_grad"] > 0 for key in ("actor", "critic", "value")
+                ):
+                    raise RuntimeError("Missing gradient")
+                print("Guided actions", tuple(actions.shape))
+            elif checkpoint:
+                save_checkpoint(
+                    output,
+                    dict(
+                        config=cfg,
+                        wandb_id=run.id if run else previous_id,
+                        stats=dataset.stats,
+                        agent=agent.state_dict(),
+                        optimizer=agent.optimizer.state_dict(),
+                        step=step,
+                        rng=rng.bit_generator.state,
+                        torch_rng=torch.get_rng_state(),
+                        cuda_rng=torch.cuda.get_rng_state(device)
+                        if device.startswith("cuda")
+                        else None,
+                    ),
+                    commit,
                 )
-            )
+            if log:
+                values = {f"train/{key}": value for key, value in metrics.items()}
+                if rollout and checkpoint:
+                    result = evaluate(
+                        agent,
+                        cfg,
+                        dataset.stats,
+                        max_steps=train["chunk_size"] if smoke else None,
+                    )
+                    print(result, flush=True)
+                    values.update(
+                        {f"eval/{key}": value for key, value in result.items()}
+                    )
+                if run:
+                    run.log({"update": step, **values})
 
 
 if __name__ == "__main__":

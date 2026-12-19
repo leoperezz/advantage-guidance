@@ -21,3 +21,6 @@ data/
 *.npz
 *.pkl
 .uv-bootstrap/
+.env
+.env.*
+!.env.example
