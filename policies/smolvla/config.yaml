@@ -22,6 +22,7 @@ train:
   value_lr: 0.0003
   grad_clip: 10.0
   save_every: 5000
+  log_every: 100
 ag:
   discount: 0.99
   expectile: 0.9
@@ -33,3 +34,18 @@ ag:
   cg_positive_adv: 1.0
   cg_negative_adv: -1.0
   guidance_weight: 1.5
+
+run_name: null  # Defaults to model/environment/seed. Change for a new experiment.
+wandb:
+  enabled: false
+  project: advantage-guidance
+  entity: null
+
+modal:
+  gpu: L4
+  cpu: 4
+  memory_mb: 32768
+  timeout_seconds: 86400
+  volume: advantage-guidance
+  resume: true
+  wandb_secret: null  # Optional Modal Secret containing WANDB_API_KEY
