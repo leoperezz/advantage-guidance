@@ -17,7 +17,7 @@ class ExperimentTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.output = Path(tmp.name)
-        self.cfg = yaml.safe_load((SOURCE / "act/config.yaml").read_text())
+        self.cfg = yaml.safe_load((SOURCE.parent / "configs/act.yaml").read_text())
 
     def test_checkpoint_commits_only_complete_files(self):
         published = []
@@ -63,10 +63,13 @@ class ExperimentTest(unittest.TestCase):
     @patch("policies.experiment.latest_checkpoint", return_value=Path("step_9.pt"))
     def test_modal_resume(self, latest, train):
         _, job = build_job(self.cfg)
-        job.local(self.cfg, False, True)
+        dataset_path = "/runs/data/hanoi-triple.npz"
+        job.local(self.cfg, False, True, dataset_path)
         latest.assert_called_once_with(Path("/runs/checkpoints") / run_name(self.cfg))
         self.assertEqual(train.call_args.kwargs["resume"], latest.return_value)
+        self.assertEqual(train.call_args.kwargs["dataset_path"], dataset_path)
         self.assertTrue(train.call_args.kwargs["rollout"])
         self.assertTrue(callable(train.call_args.kwargs["commit"]))
         job.local(self.cfg, True, False)
         self.assertIsNone(train.call_args.kwargs["resume"])
+        self.assertIsNone(train.call_args.kwargs["dataset_path"])

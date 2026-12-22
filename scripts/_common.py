@@ -90,7 +90,7 @@ def build_generator(get_config, suite, run_group, *, debug=False):
             "XLA_PYTHON_CLIENT_PREALLOCATE=false",
             "OMP_NUM_THREADS=1",
             "OPENBLAS_NUM_THREADS=1",
-            "uv run python main.py",
+            "original/.venv/bin/python main.py",
         ),
         j=1,
         ram_gb=50,

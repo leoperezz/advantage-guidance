@@ -1,33 +1,32 @@
-model: smolvla
-checkpoint: lerobot/smolvla_base
+model: act
 env:
   suite: ocbench
-  name: visual-block-single-task1-v0
-  instruction: Move the block to the center of the table.
+  name: visual-hanoi-cpu-triple-disk-in-tower-v0
+  instruction: Stack all three disks on the center peg, largest first and smallest last.
   cameras: [0, 1, 2]
 policy:
-  load_vlm_weights: false
-  freeze_vision_encoder: true
-  train_expert_only: true
-  train_state_proj: true
-  resize_imgs_with_padding: [256, 256]
-  num_steps: 10
+  pretrained_backbone_weights: ResNet18_Weights.IMAGENET1K_V1
+  dim_model: 256
+  dim_feedforward: 1024
+  n_heads: 8
+  kl_weight: 10.0
 train:
   seed: 42
-  batch_size: 2
+  batch_size: 4
   steps: 30000
   chunk_size: 25
-  actor_lr: 0.0001
+  actor_lr: 0.00001
   critic_lr: 0.0003
   value_lr: 0.0003
   grad_clip: 10.0
   save_every: 5000
   log_every: 100
 ag:
+  conditioning: adaln_residual
   discount: 0.99
   expectile: 0.9
   tau: 0.005
-  num_imagined_actions: 2
+  num_imagined_actions: 1
   adv_gaussian_std: 0.1
   adv_norm_eps: 1.0e-8
   uncond_loss_weight: 0.1

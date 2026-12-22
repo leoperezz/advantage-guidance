@@ -69,7 +69,7 @@ def load_dataset(env, path=None):
 
 
 class Chunks:
-    def __init__(self, env, horizon, discount, path=None):
+    def __init__(self, env, horizon, discount, path=None, *, stats=None):
         data, steps, images, ends, interval = load_dataset(env, path)
         if horizon < 1 or horizon % interval:
             raise ValueError(f"chunk_size must be a positive multiple of {interval}")
@@ -93,32 +93,41 @@ class Chunks:
                 np.float32
             )
         self.robot = np.r_[0:14, data["qpos"].shape[1] : data["qpos"].shape[1] + 14]
-        mean = self.states.mean(0, dtype=np.float64).astype(np.float32)
-        scale = self.states.std(0, dtype=np.float64).astype(np.float32).clip(1e-5)
-        self.states = (self.states - mean) / scale
-        if env["suite"] == "ocbench":
-            low, high = np.percentile(actions, [1, 99], axis=0).astype(np.float32)
-            low[-1], high[-1] = -1, 1
-            center, radius = (high + low) / 2, (high - low) / 2
-            self.limit = np.full_like(center, 5)
-            self.limit[-1] = 1
-        else:
-            center = np.zeros(actions.shape[1], np.float32)
-            radius = self.limit = np.ones_like(center)
-        self.actions = np.clip(
-            (actions - center) / radius.clip(1e-6), -self.limit, self.limit
+        if stats is None:
+            mean = self.states.mean(0, dtype=np.float64).astype(np.float32)
+            scale = self.states.std(0, dtype=np.float64).astype(np.float32).clip(1e-5)
+            if env["suite"] == "ocbench":
+                low, high = np.percentile(actions, [1, 99], axis=0).astype(np.float32)
+                low[-1], high[-1] = -1, 1
+                center, radius = (high + low) / 2, (high - low) / 2
+                limit = np.full_like(center, 5)
+                limit[-1] = 1
+            else:
+                center = np.zeros(actions.shape[1], np.float32)
+                radius = limit = np.ones_like(center)
+            stats = {
+                k: torch.from_numpy(v)
+                for k, v in dict(
+                    mean=mean,
+                    scale=scale,
+                    robot=self.robot,
+                    center=center,
+                    radius=radius,
+                    limit=limit,
+                ).items()
+            }
+        if not np.array_equal(self.robot, stats["robot"].numpy()) or (
+            self.states.shape[1] != stats["mean"].numel()
+            or actions.shape[1] != stats["center"].numel()
+        ):
+            raise ValueError("Replay data dimensions do not match the expert dataset")
+        self.stats = stats
+        self.limit = stats["limit"].numpy()
+        self.states = (self.states - stats["mean"].numpy()) / stats["scale"].numpy()
+        normalized = (actions - stats["center"].numpy()) / stats["radius"].numpy().clip(
+            1e-6
         )
-        self.stats = {
-            k: torch.from_numpy(v)
-            for k, v in dict(
-                mean=mean,
-                scale=scale,
-                robot=self.robot,
-                center=center,
-                radius=radius,
-                limit=self.limit,
-            ).items()
-        }
+        self.actions = np.clip(normalized, -self.limit, self.limit)
 
     def sample(self, rng, size, device):
         idx = rng.integers(len(self.steps), size=size)

@@ -16,7 +16,7 @@ The [paper](https://arxiv.org/pdf/2610.19783) reports the state-based experiment
 ```bash
 ./install.sh
 export MUJOCO_GL=egl
-policies/.venv/bin/python -m policies.train policies/act/config.yaml --smoke --rollout
+.venv/bin/python -m policies.train configs/act.yaml --smoke --rollout
 ```
 
 Look for nonzero gradient norms and `Guided actions (1, 25, 7)`. The final line reports whether this short rollout succeeded. A single update is useful for checking the pipeline. Measure task performance after training with full episodes and multiple seeds.

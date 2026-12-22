@@ -30,7 +30,7 @@ def build_job(cfg):
     image = (
         modal.Image.debian_slim(python_version="3.12")
         .apt_install("git", "libgl1", "libegl1", "libglib2.0-0", "libglfw3")
-        .uv_sync(uv_project_dir=str(SOURCE), frozen=True)
+        .uv_sync(uv_project_dir=str(SOURCE.parent), frozen=True)
         .env(
             {
                 "PYTHONPATH": "/workspace",
@@ -60,7 +60,7 @@ def build_job(cfg):
         serialized=True,
         include_source=False,
     )
-    def train(config, smoke, rollout):
+    def train(config, smoke, rollout, dataset_path=None):
         from pathlib import Path
 
         from policies.experiment import latest_checkpoint, run_name
@@ -75,6 +75,7 @@ def build_job(cfg):
         train_policy(
             config,
             device="cuda",
+            dataset_path=dataset_path,
             output=output,
             resume=resume,
             smoke=smoke,
@@ -88,6 +89,7 @@ def build_job(cfg):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
+    parser.add_argument("--dataset", help="Path to a training NPZ on the /runs volume")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--rollout", action="store_true")
     parser.add_argument("--detach", action="store_true")
@@ -97,6 +99,10 @@ def main():
         help="Build the job definition locally without contacting Modal",
     )
     args = parser.parse_args()
+    if args.dataset:
+        path = Path(args.dataset)
+        if not path.is_relative_to("/runs") or ".." in path.parts:
+            parser.error("--dataset must be an absolute path under /runs")
     load_dotenv(SOURCE.parent / ".env")
     import modal
     from .experiment import run_name
@@ -111,10 +117,10 @@ def main():
         return
     with modal.enable_output(), app.run(detach=args.detach):
         if args.detach:
-            call = train.spawn(cfg, args.smoke, args.rollout)
+            call = train.spawn(cfg, args.smoke, args.rollout, args.dataset)
             print(f"Submitted {call.object_id}")
         else:
-            train.remote(cfg, args.smoke, args.rollout)
+            train.remote(cfg, args.smoke, args.rollout, args.dataset)
 
 
 if __name__ == "__main__":

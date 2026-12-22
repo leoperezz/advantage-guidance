@@ -32,6 +32,15 @@ def main():
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument(
+        "--steps", type=int, help="Override the total optimizer step count"
+    )
+    parser.add_argument(
+        "--replay",
+        action="append",
+        default=[],
+        help="Policy rollout NPZ. Repeat to include previous rounds.",
+    )
+    parser.add_argument(
         "--rollout",
         action="store_true",
         help="Run one live chunk after the smoke test or one episode at each checkpoint",
@@ -43,10 +52,13 @@ def main():
     )
     args = parser.parse_args()
     cfg = yaml.safe_load(args.config.read_text())
+    if args.steps is not None:
+        cfg["train"]["steps"] = args.steps
     train_policy(
         cfg,
         device=args.device,
         dataset_path=args.dataset,
+        replay_paths=args.replay,
         output=args.output,
         resume=args.resume,
         smoke=args.smoke,
@@ -59,6 +71,7 @@ def train_policy(
     *,
     device,
     dataset_path=None,
+    replay_paths=(),
     output=None,
     resume=None,
     smoke=False,
@@ -84,6 +97,21 @@ def train_policy(
     dataset = Chunks(
         cfg["env"], train["chunk_size"], cfg["ag"]["discount"], dataset_path
     )
+    if replay_paths and (not resume or train["batch_size"] < 2):
+        raise ValueError("Replay fine-tuning needs --resume and batch_size >= 2")
+    replay = [
+        Chunks(
+            cfg["env"],
+            train["chunk_size"],
+            cfg["ag"]["discount"],
+            path,
+            stats=dataset.stats,
+        )
+        for path in replay_paths
+    ]
+    replay_sizes = np.array([len(shard.steps) for shard in replay])
+    if replay and (replay_sizes == 0).any():
+        raise ValueError("Replay shards must contain at least one sample")
     example = dataset.sample(rng, 1, device)
     agent = AdvantageGuidance(cfg, example, dataset.stats["limit"], device)
     steps = 1 if smoke else train["steps"]
@@ -117,7 +145,19 @@ def train_policy(
             run.define_metric("train/*", step_metric="update")
             run.define_metric("eval/*", step_metric="update")
         for step in range(start + 1, steps + 1):
-            batch = dataset.sample(rng, train["batch_size"], device)
+            batch_size = train["batch_size"]
+            replay_count = batch_size // 2 if replay else 0
+            batch = dataset.sample(rng, batch_size - replay_count, device)
+            if replay:
+                counts = rng.multinomial(
+                    replay_count, replay_sizes / replay_sizes.sum()
+                )
+                parts = [batch] + [
+                    shard.sample(rng, int(count), device)
+                    for shard, count in zip(replay, counts)
+                    if count
+                ]
+                batch = {key: torch.cat([part[key] for part in parts]) for key in batch}
             metrics = agent.update(batch)
             checkpoint = step % train["save_every"] == 0 or step == steps
             log = (

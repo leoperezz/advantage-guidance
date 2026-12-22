@@ -2,15 +2,15 @@
 
 [Documentation](README.md) · [Environment catalog](environments.md) · [Visual policies](policies.md)
 
-Run these commands from the repository root. The original [Advantage Guidance agent](../agents/advantage_guidance.py) uses the root Python environment. The PyTorch installer manages a separate environment.
+Run these commands from the repository root. The original [Advantage Guidance agent](../agents/advantage_guidance.py) uses the [JAX dependencies](../original/pyproject.toml) in `original/.venv`. The root environment is for PyTorch and Modal.
 
 ## Install and run a short check
 
 ```bash
-uv venv --python 3.11
-uv sync --locked
+./install-paper.sh
+source original/.venv/bin/activate
 export MUJOCO_GL=egl
-uv run python scripts/exp_advantage_guidance.py --suite all --debug --local
+original/.venv/bin/python scripts/exp_advantage_guidance.py --suite all --debug --local
 bash sbatch/advantage_guidance_ogbench_debug_local.sh
 bash sbatch/advantage_guidance_ocbench_debug_local.sh
 ```
@@ -22,7 +22,7 @@ The generator writes two scripts. Each runs ten updates on the first task of its
 For an individual OGBench run, replace `--env_name` with a JAX ID from the [catalog](environments.md). Keep the agent file flag before the field overrides.
 
 ```bash
-MUJOCO_GL=egl uv run python main.py \
+MUJOCO_GL=egl original/.venv/bin/python main.py \
   --agent=agents/advantage_guidance.py \
   --env_name=puzzle-3x3-play-singletask-task1-v0 --seed=0 \
   --agent.action_chunking=True --agent.horizon_length=5 \
@@ -37,7 +37,7 @@ MUJOCO_GL=egl uv run python main.py \
 For OCBench, generate the complete commands to include the correct network widths, shard counts and training duration. This example extracts the Block Double T2 command for seed 1. Inspect it before running the last line.
 
 ```bash
-uv run python scripts/exp_advantage_guidance.py --suite ocbench --local
+original/.venv/bin/python scripts/exp_advantage_guidance.py --suite ocbench --local
 grep -F -- '--env_name=block-lite-double-task2-v0 ' sbatch/advantage_guidance_ocbench_local.sh \
   | grep -F -- '--seed=1 ' > sbatch/one_ocbench_run.sh
 cat sbatch/one_ocbench_run.sh
@@ -64,7 +64,7 @@ See [shared settings](../scripts/_common.py) and [AG overrides](../scripts/exp_a
 ## Launch a sweep
 
 ```bash
-uv run python scripts/exp_advantage_guidance.py --suite all
+original/.venv/bin/python scripts/exp_advantage_guidance.py --suite all
 ```
 
 This generates SLURM wrappers for 200 OGBench and 60 OCBench runs. Review the resources and log directory first. The following commands submit the arrays and require SLURM and GNU parallel.

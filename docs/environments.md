@@ -85,10 +85,10 @@ Use either CPU ID with `ocbench.make` in both Python environments. For GPU simul
 ```python
 import ocbench
 
-env = ocbench.make("hanoi-cpu-triple-disk-in-tower-autoreset-v0")
+env = ocbench.make("hanoi-cpu-triple-disk-in-tower-v0")
 env.reset(seed=0)
 env.step(env.action_space.sample())
 env.close()
 ```
 
-These are simulator IDs. The release manifest has no matching RGB datasets for the visual trainer. The fork includes [instructions for generating LeRobot demonstrations](https://github.com/leoperezz/ocbench/blob/7b9fdbc9edba64b3ac8408293004431c86ff8648/scripts/README.md).
+These are simulator IDs. The release manifest has no matching RGB datasets for the visual trainer. To generate an RGB shard and train ACT or SmolVLA on the stack-only task, follow the [Hanoi Triple training commands](policies.md#hanoi-triple-without-autoreset).

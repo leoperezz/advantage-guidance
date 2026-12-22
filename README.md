@@ -21,21 +21,29 @@ Advantage Guidance (AG) an off-policy RL algorithm that trains with a **simple 
 
 This repository contains AG and the baselines used in our OGBench and OCBench comparison. The implementation is in [`agents/advantage_guidance.py`](agents/advantage_guidance.py).
 
-## Installation for the original JAX experiments
+## Installation
 
-**With uv (recommended):**
+Run from the repository root. Both installers use Python 3.12 and separate uv lockfiles. If uv is missing, the installer uses Python 3 with venv to bootstrap it. Git is required for OCBench.
+
+| Workflow | Installer | Python interpreter | Dependencies |
+| --- | --- | --- | --- |
+| Research with PyTorch, LeRobot and Modal (default) | `./install.sh` | `.venv/bin/python` | [pyproject.toml](pyproject.toml) |
+| Original JAX experiments | `./install-paper.sh` | `original/.venv/bin/python` | [original/pyproject.toml](original/pyproject.toml) |
+
+If upgrading, the root installer replaces the previous JAX dependencies in `.venv`. Run `./install-paper.sh` to keep running the paper experiments. Select `.venv/bin/python` in your IDE for research. The old `policies/.venv` is no longer used.
 
 ```bash
-uv venv --python 3.11
-uv sync
+./install.sh
+source .venv/bin/activate
+modal --version
+python -m policies.launch_modal configs/smolvla.yaml --dry-run
 ```
 
-**With pip:**
+The installer checks ACT locally. Both dry runs work without credentials. To run one training step on a remote GPU, authenticate once and launch a smoke test. This uses your Modal account and may incur charges.
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+modal setup
+python -m policies.launch_modal configs/act.yaml --smoke
 ```
 
 ## PyTorch Advantage Guidance with LeRobot
@@ -44,13 +52,12 @@ See the [documentation index](docs/README.md), [all 26 paper tasks and their RGB
 
 Use the same [YAML configs](configs/) for [Modal GPU training, persistent checkpoints and W&B tracking](docs/policies.md#modal-gpu-training).
 
-Each policy has its own implementation and YAML file in [ACT](policies/act/) or [SmolVLA](policies/smolvla/). Both use the shared [PyTorch Advantage Guidance algorithm](policies/advantage_guidance.py).
+The [ACT](policies/act/) and [SmolVLA](policies/smolvla/) implementations share the [PyTorch Advantage Guidance algorithm](policies/advantage_guidance.py). Training presets live in [configs/](configs/). For the three-disk stacking task, see the [Hanoi Triple data collection and training commands](docs/policies.md#hanoi-triple-without-autoreset).
 
 ```bash
-./install.sh
 export MUJOCO_GL=egl
-policies/.venv/bin/python -m policies.train policies/act/config.yaml --smoke --rollout
-policies/.venv/bin/python -m policies.train policies/smolvla/config.yaml --smoke --rollout
+.venv/bin/python -m policies.train configs/act.yaml --smoke --rollout
+.venv/bin/python -m policies.train configs/smolvla.yaml --smoke --rollout
 ```
 
 ## Environments and Datasets
@@ -67,14 +74,14 @@ The paper uses lite environments `block-single`, `block-double`, and `chamber-ea
 
 ## Running a single experiment
 
-The original JAX experiments are launched through `main.py`. The agent configuration is passed via `--agent=agents/<agent>.py` and all agent hyperparameters can be overridden with `--agent.<key>=<value>`.
+Run `./install-paper.sh` and `source original/.venv/bin/activate` first. The original JAX experiments are launched through `main.py`. The agent configuration is passed via `--agent=agents/<agent>.py` and all agent hyperparameters can be overridden with `--agent.<key>=<value>`.
 
 ### Advantage Guidance (our method)
 
 For example, run AG on OGBench Puzzle 3×3 T1:
 
 ```bash
-MUJOCO_GL=egl uv run python main.py \
+MUJOCO_GL=egl original/.venv/bin/python main.py \
   --agent=agents/advantage_guidance.py \
   --agent.num_imagined_actions=7 \
   --agent.residual_parameterization=True \
